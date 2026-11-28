@@ -230,7 +230,7 @@ export default {
       const status = upstream.status;
       if (status === 429) return response({ error: "The selected provider rate limit or free quota was reached. Wait and retry." }, 429, origin);
       if (status === 401 || status === 403) return response({ error: "The selected provider rejected its server API key. Check the matching Cloudflare secret." }, 502, origin);
-      return response({ error: "The selected provider returned an upstream error.", upstreamStatus: status }, 502, origin);
+      return response({ error: "The selected provider returned an upstream error." }, 502, origin);
     }
     let result;
     try {
