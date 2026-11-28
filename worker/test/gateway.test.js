@@ -295,6 +295,43 @@ test("Gemini 3.8 generation request uses supported parameters and returns model 
   }
 });
 
+
+
+test("redacts upstream status details from generic provider errors", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    calls.push(target);
+    if (target.includes("challenges.cloudflare.com/turnstile/v0/siteverify")) {
+      return new Response(JSON.stringify({ success: true, hostname: "alm911978-del.github.io" }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+    if (target.includes("generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")) {
+      return new Response(JSON.stringify({ error: { message: "internal provider detail" } }), {
+        status: 500, headers: { "content-type": "application/json" }
+      });
+    }
+    throw new Error("Unexpected outbound request");
+  };
+  try {
+    const res = await worker.fetch(req("/api/generate", {
+      method: "POST",
+      body: JSON.stringify({ action: "general", prompt: "test", turnstileToken: "valid-token" }),
+      headers: { "content-type": "application/json" }
+    }), env);
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.deepEqual(body, { error: "The selected provider returned an upstream error." });
+    assert.equal(JSON.stringify(body).includes("500"), false);
+    assert.equal(JSON.stringify(body).includes("internal provider detail"), false);
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("general assistant action is accepted by the secure gateway", async () => {
   const originalFetch = globalThis.fetch;
   let capturedSystem = "";
