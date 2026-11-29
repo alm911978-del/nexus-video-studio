@@ -427,3 +427,36 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("does not consume rate-limit quota when Turnstile verification fails", async () => {
+  const originalFetch = globalThis.fetch;
+  let writes = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("challenges.cloudflare.com/turnstile/v0/siteverify")) {
+      return new Response(JSON.stringify({ success: false }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    throw new Error("AI provider must not be contacted when Turnstile verification fails");
+  };
+  try {
+    const limitedEnv = {
+      ...env,
+      RATE_LIMITS: {
+        get: async () => "0",
+        put: async () => { writes += 1; }
+      }
+    };
+    const res = await worker.fetch(req("/api/generate", {
+      method: "POST",
+      body: JSON.stringify({ action: "general", prompt: "test", turnstileToken: "invalid-token" }),
+      headers: { "content-type": "application/json" }
+    }), limitedEnv);
+    assert.equal(res.status, 403);
+    assert.equal(writes, 0, "failed Turnstile checks must not consume daily quota");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
