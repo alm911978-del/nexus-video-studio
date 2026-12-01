@@ -427,3 +427,52 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("rate-limit counters remain isolated per client IP", async () => {
+  const originalFetch = globalThis.fetch;
+  const values = new Map();
+  const writes = [];
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("challenges.cloudflare.com/turnstile/v0/siteverify")) {
+      return new Response(JSON.stringify({ success: true, hostname: "alm911978-del.github.io" }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+    if (target.includes("generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")) {
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "IP_ISOLATION_OK" }] } }] }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+    throw new Error("Unexpected outbound request");
+  };
+  const isolatedEnv = {
+    ...env,
+    RATE_LIMITS: {
+      async get(key) { return values.get(key) || "0"; },
+      async put(key, value) { values.set(key, value); writes.push({ key, value }); }
+    }
+  };
+  const makeRequest = (ip) => new Request("https://worker.example/api/generate", {
+    method: "POST",
+    headers: {
+      Origin: "https://alm911978-del.github.io",
+      "CF-Connecting-IP": ip,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ action: "general", prompt: "test", turnstileToken: "valid-token" })
+  });
+  try {
+    const first = await worker.fetch(makeRequest("203.0.113.10"), isolatedEnv);
+    const second = await worker.fetch(makeRequest("203.0.113.11"), isolatedEnv);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(writes.length, 2);
+    assert.notEqual(writes[0].key, writes[1].key, "different client IPs must hash to different rate-limit keys");
+    assert.equal(writes[0].value, "1");
+    assert.equal(writes[1].value, "1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
