@@ -427,3 +427,21 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("rejects GET requests to the generation endpoint before external calls", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    throw new Error("external services must not be contacted for a non-POST generation request");
+  };
+  try {
+    const res = await worker.fetch(req("/api/generate", { method: "GET" }), env);
+    assert.equal(res.status, 404);
+    assert.match((await res.json()).error, /Not found/);
+    assert.equal(calls.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
