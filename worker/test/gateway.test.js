@@ -427,3 +427,25 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("rejects JSON array bodies before external calls", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    throw new Error("external calls must not happen for non-object JSON bodies");
+  };
+  try {
+    const res = await worker.fetch(req("/api/generate", {
+      method: "POST",
+      body: JSON.stringify([{ action: "general", prompt: "test" }]),
+      headers: { "content-type": "application/json" }
+    }), env);
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /JSON object required/);
+    assert.equal(calls.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
