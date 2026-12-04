@@ -427,3 +427,18 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("CORS responses vary by Origin to prevent cache cross-contamination", async () => {
+  const allowed = await worker.fetch(req("/api/health"), env);
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://alm911978-del.github.io");
+  assert.equal(allowed.headers.get("vary"), "Origin");
+
+  const rejected = await worker.fetch(new Request("https://worker.example/api/health", {
+    headers: { Origin: "https://evil.example" }
+  }), env);
+  assert.equal(rejected.status, 403);
+  assert.equal(rejected.headers.get("access-control-allow-origin"), null);
+  assert.equal(rejected.headers.get("vary"), "Origin");
+});
