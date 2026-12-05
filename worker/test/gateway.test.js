@@ -427,3 +427,51 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("uses Cloudflare client IP instead of spoofable forwarding headers for rate limits", async () => {
+  const originalFetch = globalThis.fetch;
+  const storedKeys = [];
+  const rateLimitStore = new Map();
+  const limitedEnv = {
+    ...env,
+    RATE_LIMITS: {
+      get: async (key) => rateLimitStore.get(key) || "0",
+      put: async (key, value) => { storedKeys.push(key); rateLimitStore.set(key, value); }
+    }
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("challenges.cloudflare.com/turnstile/v0/siteverify")) {
+      return new Response(JSON.stringify({ success: true, hostname: "alm911978-del.github.io" }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    if (String(url).includes("generativelanguage.googleapis.com")) {
+      return new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: "FORWARDED_IP_HEADER_IGNORED" }] } }]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected outbound request");
+  };
+  try {
+    const request = (forwarded) => new Request("https://worker.example/api/generate", {
+      method: "POST",
+      body: JSON.stringify({ action: "general", prompt: "test", turnstileToken: "valid-token" }),
+      headers: {
+        Origin: "https://alm911978-del.github.io",
+        "CF-Connecting-IP": "203.0.113.44",
+        "X-Forwarded-For": forwarded,
+        "content-type": "application/json"
+      }
+    });
+    const first = await worker.fetch(request("198.51.100.1"), limitedEnv);
+    const second = await worker.fetch(request("198.51.100.2"), limitedEnv);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(storedKeys.length, 2);
+    assert.equal(storedKeys[0], storedKeys[1], "spoofed X-Forwarded-For must not create separate quota keys");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
