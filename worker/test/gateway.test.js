@@ -427,3 +427,10 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("rejects requests without an Origin header before any external calls", async () => {
+  const res = await worker.fetch(new Request("https://worker.example/api/health"), env);
+  assert.equal(res.status, 403);
+  assert.equal(res.headers.get("access-control-allow-origin"), "");
+});
