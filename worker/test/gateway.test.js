@@ -17,6 +17,35 @@ const req = (path, options = {}) => new Request("https://worker.example" + path,
   headers: { Origin: "https://alm911978-del.github.io", ...(options.headers || {}) }
 });
 
+test("health checks do not consume rate-limit quota or call external services", async () => {
+  let getCalls = 0;
+  let putCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error("health endpoint should not call external services");
+  };
+  try {
+    const isolatedEnv = {
+      ...env,
+      RATE_LIMITS: {
+        get: async () => {
+          getCalls += 1;
+          return "0";
+        },
+        put: async () => {
+          putCalls += 1;
+        }
+      }
+    };
+    const res = await worker.fetch(req("/api/health"), isolatedEnv);
+    assert.equal(res.status, 200);
+    assert.equal(getCalls, 0);
+    assert.equal(putCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("health reports service metadata without exposing secrets", async () => {
   const res = await worker.fetch(req("/api/health"), env);
   assert.equal(res.status, 200);
