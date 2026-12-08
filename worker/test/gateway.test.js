@@ -427,3 +427,37 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("accepts application/json content type parameters before generation", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    calls.push(target);
+    if (target.includes("challenges.cloudflare.com/turnstile/v0/siteverify")) {
+      return new Response(JSON.stringify({ success: true, hostname: "alm911978-del.github.io" }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+    if (target.includes("generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")) {
+      assert.equal(JSON.parse(options.body).contents[0].parts[0].text, "parameterized-content-type");
+      return new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: "CONTENT_TYPE_PARAMETERS_ACCEPTED" }] } }]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected outbound request");
+  };
+  try {
+    const res = await worker.fetch(req("/api/generate", {
+      method: "POST",
+      body: JSON.stringify({ action: "general", prompt: "parameterized-content-type", turnstileToken: "valid-token" }),
+      headers: { "content-type": "Application/JSON; charset=utf-8" }
+    }), env);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).text, "CONTENT_TYPE_PARAMETERS_ACCEPTED");
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
