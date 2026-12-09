@@ -427,3 +427,36 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("fails closed when rate-limit storage is unavailable", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("challenges.cloudflare.com/turnstile/v0/siteverify")) {
+      return new Response(JSON.stringify({ success: true, hostname: "alm911978-del.github.io" }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+    throw new Error("AI provider must not be contacted when quota storage fails");
+  };
+  try {
+    const res = await worker.fetch(req("/api/generate", {
+      method: "POST",
+      body: JSON.stringify({ action: "general", prompt: "test", turnstileToken: "valid-token" }),
+      headers: { "content-type": "application/json" }
+    }), {
+      ...env,
+      RATE_LIMITS: {
+        get: async () => { throw new Error("KV unavailable"); },
+        put: async () => { throw new Error("KV unavailable"); }
+      }
+    });
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).error, /Rate-limit service unavailable/);
+    assert.equal(calls.length, 1, "only Turnstile should be contacted before the safe rejection");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
