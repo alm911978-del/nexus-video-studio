@@ -427,3 +427,38 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("rejects Turnstile network failures before quota or provider calls", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("challenges.cloudflare.com/turnstile/v0/siteverify")) {
+      throw new Error("Turnstile network unavailable");
+    }
+    throw new Error("AI provider must not be contacted when Turnstile fails closed");
+  };
+  let quotaReads = 0;
+  let quotaWrites = 0;
+  try {
+    const res = await worker.fetch(req("/api/generate", {
+      method: "POST",
+      body: JSON.stringify({ action: "general", prompt: "test", turnstileToken: "valid-token" }),
+      headers: { "content-type": "application/json" }
+    }), {
+      ...env,
+      RATE_LIMITS: {
+        get: async () => { quotaReads += 1; return "0"; },
+        put: async () => { quotaWrites += 1; }
+      }
+    });
+    assert.equal(res.status, 403);
+    assert.match((await res.json()).error, /Security check failed/);
+    assert.equal(calls.length, 1, "only Turnstile should be contacted");
+    assert.equal(quotaReads, 0, "quota must not be read after a failed security check");
+    assert.equal(quotaWrites, 0, "quota must not be written after a failed security check");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
