@@ -27,6 +27,19 @@ test("health reports service metadata without exposing secrets", async () => {
   assert.equal(JSON.stringify(body).includes("fake-test-key"), false);
 });
 
+test("error responses keep cache and content-sniffing protections", async () => {
+  const res = await worker.fetch(req("/api/generate", {
+    method: "POST",
+    body: JSON.stringify({ action: "arbitrary", prompt: "test" }),
+    headers: { "content-type": "application/json" }
+  }), env);
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(res.headers.get("vary"), "Origin");
+});
+
 test("rejects unapproved origin", async () => {
   const res = await worker.fetch(new Request("https://worker.example/api/health", {
     headers: { Origin: "https://evil.example" }
