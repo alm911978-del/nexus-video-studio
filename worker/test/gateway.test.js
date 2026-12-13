@@ -427,3 +427,13 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("health response preserves no-store security and cache-isolation headers", async () => {
+  const res = await worker.fetch(req("/api/health"), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(res.headers.get("vary"), "Origin");
+  assert.equal(res.headers.get("access-control-allow-origin"), "https://alm911978-del.github.io");
+});
