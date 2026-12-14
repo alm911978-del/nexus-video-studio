@@ -18,6 +18,7 @@ function json(data, status = 200, origin = "") {
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
+      "x-frame-options": "DENY",
       "access-control-allow-origin": origin,
       "vary": "Origin"
     }
