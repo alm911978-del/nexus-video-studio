@@ -427,3 +427,10 @@ test("rejects a Turnstile token verified for the wrong hostname", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("health response denies framing with X-Frame-Options", async () => {
+  const res = await worker.fetch(req("/api/health"), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("x-frame-options"), "DENY");
+});
