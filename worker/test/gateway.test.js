@@ -376,6 +376,7 @@ test("health response includes no-store and anti-sniffing security headers", asy
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(res.headers.get("permissions-policy"), "camera=(), microphone=(), geolocation=()");
 });
 
 test("rejects missing Turnstile token without contacting an AI provider", async () => {
